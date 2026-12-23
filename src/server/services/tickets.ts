@@ -1,6 +1,6 @@
 import "server-only";
 
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 
 import {
   normaliseRoleName,
@@ -13,6 +13,7 @@ import {
   participants,
   ticketReviews,
   users,
+  type TicketReview,
 } from "@/server/db/schema";
 import {
   CHANNEL_TYPE,
@@ -342,11 +343,26 @@ async function mapWithConcurrency<T, R>(
   return results;
 }
 
+export interface TicketExportFilter {
+  /** Only the ticket owned by this participant. */
+  participantId?: string;
+  channelId?: string;
+  /** Only messages after this moment; quiet tickets are left out. */
+  since?: Date;
+}
+
+/** Discord ids embed their creation time (ms since 2015-01-01). */
+function snowflakeTime(id: string): number {
+  return Number((BigInt(id) >> 22n) + 1_420_070_400_000n);
+}
+
 /**
- * Reads every ticket in server order with its full conversation. The result is
- * downloaded from the panel and reviewed outside the app; nothing is stored.
+ * Reads tickets in server order with their conversation — all of them unless a
+ * filter is given. Nothing is stored.
  */
-export async function buildTicketExport(): Promise<TicketExport> {
+export async function buildTicketExport(
+  filter: TicketExportFilter = {},
+): Promise<TicketExport> {
   const { event } = await getActiveEvent();
 
   const [channels, bot, known] = await Promise.all([
@@ -359,10 +375,27 @@ export async function buildTicketExport(): Promise<TicketExport> {
     known.filter((user) => user.role !== "participant").map((user) => user.discordId),
   );
 
-  const layout = buildLayout(channels);
+  const { participantId, channelId, since } = filter;
+
+  // Positions are assigned before filtering so they always mean turn order.
+  const layout = buildLayout(channels)
+    .map((entry, index) => ({
+      ...entry,
+      position: index + 1,
+      owner: resolveOwner(entry.channel, known, bot.id),
+    }))
+    .filter(({ channel, owner }) => {
+      if (channelId && channel.id !== channelId) return false;
+      if (participantId && owner?.participantId !== participantId) return false;
+      if (!since) return true;
+      return (
+        !!channel.last_message_id &&
+        snowflakeTime(channel.last_message_id) > since.getTime()
+      );
+    });
 
   const tickets = await mapWithConcurrency(layout, 4, async (entry) => {
-    const owner = resolveOwner(entry.channel, known, bot.id);
+    const { owner } = entry;
     const base = {
       channelId: entry.channel.id,
       channelName: entry.channel.name,
@@ -370,13 +403,16 @@ export async function buildTicketExport(): Promise<TicketExport> {
       groupLabel: entry.groupLabel,
       groupIndex: entry.groupIndex,
       separatorName: entry.separatorName,
-      position: 0,
+      position: entry.position,
       kind: owner ? ("ticket" as const) : ("other" as const),
       owner,
     };
 
     try {
-      const messages = await fetchChannelMessages(entry.channel.id);
+      const history = await fetchChannelMessages(entry.channel.id);
+      const messages = since
+        ? history.filter((message) => new Date(message.timestamp) > since)
+        : history;
       return {
         ...base,
         access: "ok" as const,
@@ -395,10 +431,6 @@ export async function buildTicketExport(): Promise<TicketExport> {
         messages: [],
       };
     }
-  });
-
-  tickets.forEach((ticket, index) => {
-    ticket.position = index + 1;
   });
 
   const warnings: string[] = [];
@@ -510,4 +542,35 @@ export async function listTicketReviews(
           }
         : null,
   }));
+}
+
+export async function updateTicketReview(
+  eventId: string,
+  channelId: string,
+  values: Partial<
+    Pick<
+      TicketReview,
+      | "status"
+      | "hasGame"
+      | "hasMedia"
+      | "gameUrl"
+      | "mediaUrl"
+      | "summary"
+      | "deliveries"
+    >
+  >,
+): Promise<TicketReview | null> {
+  const now = new Date();
+  const [review] = await db
+    .update(ticketReviews)
+    .set({ ...values, analyzedAt: now, updatedAt: now })
+    .where(
+      and(
+        eq(ticketReviews.eventId, eventId),
+        eq(ticketReviews.channelId, channelId),
+      ),
+    )
+    .returning();
+
+  return review ?? null;
 }

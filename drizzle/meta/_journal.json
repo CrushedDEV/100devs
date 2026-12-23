@@ -50,6 +50,13 @@
       "when": 1793726908351,
       "tag": "0006_shift_confirmation",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797969012870,
+      "tag": "0007_mcp_tokens",
+      "breakpoints": true
     }
   ]
 }

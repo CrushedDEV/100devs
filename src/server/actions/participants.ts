@@ -11,13 +11,11 @@ import {
   toggleParticipantSkillSchema,
 } from "@/lib/validators";
 import { db } from "@/server/db";
-import { participants, users } from "@/server/db/schema";
+import { participants } from "@/server/db/schema";
 import {
-  DiscordApiError,
-  addGuildMemberRole,
-  removeGuildMemberRole,
-} from "@/server/discord/client";
-import { getParticipant } from "@/server/services/participants";
+  getParticipant,
+  setParticipantSkill,
+} from "@/server/services/participants";
 import { logTimelineEvent } from "@/server/services/timeline";
 
 import { fail, ok, runAction, type ActionState } from "./shared";
@@ -163,61 +161,13 @@ export async function toggleParticipantSkillAction(input: {
     toggleParticipantSkillSchema,
     input,
     async ({ participantId, skill, enabled }, context) => {
-      const roleId = context.settings.skillRoleIds[skill];
-      if (!roleId) {
-        return fail(
-          "Esta categoría no tiene un rol de Discord vinculado. Configúralo en Ajustes.",
-        );
-      }
-
-      const [row] = await db
-        .select({
-          userId: users.id,
-          discordId: users.discordId,
-          discordRoleIds: users.discordRoleIds,
-          name: users.globalName,
-          username: users.username,
-        })
-        .from(participants)
-        .innerJoin(users, eq(participants.userId, users.id))
-        .where(
-          and(
-            eq(participants.eventId, context.event.id),
-            eq(participants.id, participantId),
-          ),
-        )
-        .limit(1);
-
-      if (!row) return fail("No se encontró el participante.");
-
-      const alreadyHasRole = row.discordRoleIds.includes(roleId);
-      if (alreadyHasRole === enabled) {
-        return ok(undefined, "Sin cambios.");
-      }
-
-      try {
-        if (enabled) {
-          await addGuildMemberRole(context.event.discordGuildId, row.discordId, roleId);
-        } else {
-          await removeGuildMemberRole(context.event.discordGuildId, row.discordId, roleId);
-        }
-      } catch (error) {
-        if (error instanceof DiscordApiError && error.status === 403) {
-          return fail(
-            "Discord ha rechazado el cambio: el rol del bot debe estar por encima del rol de la categoría en la lista de roles del servidor.",
-          );
-        }
-        throw error;
-      }
-
-      const nextRoleIds = enabled
-        ? [...row.discordRoleIds, roleId]
-        : row.discordRoleIds.filter((id) => id !== roleId);
-
-      await db
-        .update(users)
-        .set({ discordRoleIds: nextRoleIds, updatedAt: new Date() })
-        .where(eq(users.id, row.userId));
+      const changed = await setParticipantSkill(
+        context,
+        participantId,
+        skill,
+        enabled,
+      );
+      if (!changed) return ok(undefined, "Sin cambios.");
 
       revalidateParticipantViews();
       return ok(

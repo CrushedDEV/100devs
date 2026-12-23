@@ -100,6 +100,7 @@ export async function updateEventSettings(
       | "skillRoleIds"
       | "ticketUrlTemplate"
       | "driveRootUrl"
+      | "assistantNotes"
       | "lastSyncedAt"
     >
   >,

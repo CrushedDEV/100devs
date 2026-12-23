@@ -157,6 +157,7 @@ export interface CreateShiftInput {
   startsAt: Date;
   endsAt: Date;
   status?: ShiftStatus;
+  confirmation?: ShiftConfirmation;
   notes?: string | null;
 }
 
@@ -172,6 +173,7 @@ export async function createShift(input: CreateShiftInput): Promise<Shift> {
       startsAt: input.startsAt,
       endsAt: input.endsAt,
       status: input.status ?? "scheduled",
+      confirmation: input.confirmation ?? "pending",
       notes: input.notes ?? null,
       orderIndex,
     })

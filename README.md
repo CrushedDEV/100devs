@@ -267,6 +267,27 @@ ninguna ruta de subida de ficheros en la aplicación.
 
 ---
 
+## Servidor MCP
+
+`POST /api/mcp` permite gestionar el evento desde Claude u otro cliente MCP:
+equipos, participantes, turnos, checkpoints, historial, tickets y ajustes. Las
+herramientas están en `src/server/mcp/server.ts` y usan los mismos servicios que
+el panel.
+
+Cada organizador se conecta desde la página **Claude** del panel (`/claude`): crea
+su token personal y copia un mensaje que, pegado en Claude Code, añade el
+servidor MCP y la skill. Los cambios quedan en el historial a su nombre.
+
+De cada token solo se guarda el hash. Deja de valer si se revoca o si su dueño
+pierde el rol de staff en Discord (se vuelve a comprobar como mucho a las 12 h).
+Desde el MCP no se pueden cambiar el servidor de Discord ni los roles con acceso
+al panel, y no se envían mensajes.
+
+La skill base está en `src/server/mcp/skill.ts`. Las normas internas se escriben
+en `/claude` y viven en la base de datos: no las pongas en el repositorio.
+
+---
+
 ## Despliegue en Vercel
 
 1. Importa el repositorio y añade un almacén **Postgres**; Vercel inyecta

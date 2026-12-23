@@ -36,5 +36,6 @@ export const config = {
     "/stats/:path*",
     "/settings/:path*",
     "/tickets/:path*",
+    "/claude/:path*",
   ],
 };

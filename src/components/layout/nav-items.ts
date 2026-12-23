@@ -1,4 +1,5 @@
 import {
+  Bot,
   CalendarDays,
   ChartNoAxesColumn,
   GitBranch,
@@ -46,6 +47,7 @@ export const NAV_GROUPS: NavGroup[] = [
     label: "Evento",
     items: [
       { href: "/stats", label: "Estadísticas", icon: ChartNoAxesColumn },
+      { href: "/claude", label: "Claude", icon: Bot },
       { href: "/settings", label: "Ajustes", icon: Settings },
     ],
   },

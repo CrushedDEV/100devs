@@ -40,6 +40,80 @@ export function formatInTimeZone(
   return new Intl.DateTimeFormat("es-ES", options).format(date);
 }
 
+const LOCAL_DATE_TIME =
+  /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?$/;
+
+/** Milliseconds `timeZone` is ahead of UTC at the given instant. */
+function timeZoneOffset(date: Date, timeZone: string): number {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      hourCycle: "h23",
+      year: "numeric",
+      month: "numeric",
+      day: "numeric",
+      hour: "numeric",
+      minute: "numeric",
+      second: "numeric",
+    })
+      .formatToParts(date)
+      .map((part) => [part.type, Number(part.value)]),
+  );
+
+  return (
+    Date.UTC(
+      parts.year,
+      parts.month - 1,
+      parts.day,
+      parts.hour,
+      parts.minute,
+      parts.second,
+    ) - Math.floor(date.getTime() / 1000) * 1000
+  );
+}
+
+/**
+ * Parses a date written as wall-clock time in `timeZone` ("2026-12-17T09:30").
+ * A bare day means 00:00, or 23:59 with `endOfDay`. Strings that carry their
+ * own offset are taken as they are.
+ */
+export function parseInTimeZone(
+  value: string,
+  timeZone: string,
+  endOfDay = false,
+): Date {
+  const invalid = () => new Error(`Fecha no válida: "${value}"`);
+  const match = LOCAL_DATE_TIME.exec(value.trim());
+
+  if (!match) {
+    if (!/(Z|[+-]\d{2}:?\d{2})$/i.test(value.trim())) throw invalid();
+    const date = new Date(value.trim());
+    if (Number.isNaN(date.getTime())) throw invalid();
+    return date;
+  }
+
+  const [year, month, day] = match.slice(1, 4).map(Number);
+  const hour = match[4] ? Number(match[4]) : endOfDay ? 23 : 0;
+  const minute = match[5] ? Number(match[5]) : endOfDay ? 59 : 0;
+  const wall = new Date(
+    Date.UTC(year, month - 1, day, hour, minute, Number(match[6] ?? 0)),
+  );
+
+  // `Date.UTC` rolls 31 Feb over to March instead of rejecting it.
+  if (
+    wall.getUTCMonth() !== month - 1 ||
+    wall.getUTCDate() !== day ||
+    wall.getUTCHours() !== hour ||
+    wall.getUTCMinutes() !== minute
+  ) {
+    throw invalid();
+  }
+
+  // The offset depends on the instant, so refine once to settle DST changes.
+  const guess = wall.getTime() - timeZoneOffset(wall, timeZone);
+  return new Date(wall.getTime() - timeZoneOffset(new Date(guess), timeZone));
+}
+
 export function formatTime(date: Date | string | null | undefined): string {
   if (!date) return "—";
   return format(new Date(date), "HH:mm", { locale: es });

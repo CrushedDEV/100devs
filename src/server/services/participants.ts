@@ -9,8 +9,13 @@ import type {
   SkillRoleMap,
 } from "@/lib/constants";
 import { db } from "@/server/db";
-import { participants, teams, users } from "@/server/db/schema";
-import { getActiveEvent } from "./events";
+import { participants, teams, users, type Participant } from "@/server/db/schema";
+import {
+  DiscordApiError,
+  addGuildMemberRole,
+  removeGuildMemberRole,
+} from "@/server/discord/client";
+import { getActiveEvent, type EventContext } from "./events";
 
 export interface ParticipantView {
   id: string;
@@ -177,6 +182,89 @@ export async function listParticipantsByTeam(
   }
 
   return grouped;
+}
+
+export async function updateParticipant(
+  eventId: string,
+  participantId: string,
+  values: Partial<
+    Pick<
+      Participant,
+      | "teamId"
+      | "status"
+      | "orderIndex"
+      | "engines"
+      | "availability"
+      | "timezone"
+      | "internalNotes"
+      | "discordTicketUrl"
+    >
+  >,
+): Promise<void> {
+  await db
+    .update(participants)
+    .set({ ...values, updatedAt: new Date() })
+    .where(
+      and(eq(participants.eventId, eventId), eq(participants.id, participantId)),
+    );
+}
+
+/**
+ * Grants or revokes a category by changing the member's real Discord role and
+ * mirroring it locally. Returns `false` when there was nothing to change.
+ */
+export async function setParticipantSkill(
+  { event, settings }: EventContext,
+  participantId: string,
+  skill: SkillKey,
+  enabled: boolean,
+): Promise<boolean> {
+  const roleId = settings.skillRoleIds[skill];
+  if (!roleId) {
+    throw new Error(
+      "Esta categoría no tiene un rol de Discord vinculado. Configúralo en Ajustes.",
+    );
+  }
+
+  const [row] = await db
+    .select({
+      userId: users.id,
+      discordId: users.discordId,
+      discordRoleIds: users.discordRoleIds,
+    })
+    .from(participants)
+    .innerJoin(users, eq(participants.userId, users.id))
+    .where(
+      and(eq(participants.eventId, event.id), eq(participants.id, participantId)),
+    )
+    .limit(1);
+
+  if (!row) throw new Error("No se encontró el participante.");
+  if (row.discordRoleIds.includes(roleId) === enabled) return false;
+
+  try {
+    const change = enabled ? addGuildMemberRole : removeGuildMemberRole;
+    await change(event.discordGuildId, row.discordId, roleId);
+  } catch (error) {
+    if (error instanceof DiscordApiError && error.status === 403) {
+      throw new Error(
+        "Discord ha rechazado el cambio: el rol del bot debe estar por encima del rol de la categoría en la lista de roles del servidor.",
+      );
+    }
+    throw error;
+  }
+
+  await db
+    .update(users)
+    .set({
+      discordRoleIds: enabled
+        ? [...row.discordRoleIds, roleId]
+        : row.discordRoleIds.filter((id) => id !== roleId),
+      updatedAt: new Date(),
+    })
+    .where(eq(users.id, row.userId));
+
+  return true;
 }
 
 /** Next position at the end of a team's rotation. */

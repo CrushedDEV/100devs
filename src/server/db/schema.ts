@@ -137,6 +137,8 @@ export const eventSettings = pgTable(
     /** Template used to build a participant's private ticket link. */
     ticketUrlTemplate: text("ticket_url_template"),
     driveRootUrl: text("drive_root_url"),
+    /** House rules appended to the Claude skill. Private: never in the repo. */
+    assistantNotes: text("assistant_notes"),
     lastSyncedAt: timestamp("last_synced_at", { withTimezone: true }),
     ...timestamps,
   },
@@ -173,6 +175,31 @@ export const users = pgTable(
   (table) => [
     uniqueIndex("users_discord_id_idx").on(table.discordId),
     index("users_role_idx").on(table.role),
+  ],
+);
+
+/* -------------------------------------------------------------------------- */
+/*                                 MCP tokens                                 */
+/* -------------------------------------------------------------------------- */
+
+/** Personal access to `/api/mcp`. Only the hash is kept; the token is not. */
+export const mcpTokens = pgTable(
+  "mcp_tokens",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    tokenHash: text("token_hash").notNull(),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("mcp_tokens_hash_idx").on(table.tokenHash),
+    index("mcp_tokens_user_idx").on(table.userId),
   ],
 );
 
